@@ -1,0 +1,15 @@
+{
+  "name": "finance_ledger",
+  "classification": "finance",
+  "key_id": "finance-v1",
+  "allowed_extensions": [".csv", ".pdf", ".xlsx"],
+  "max_bytes": 20000000,
+  "max_rows": 200000,
+  "columns": [
+    {"name": "entry_id", "type": "int"},
+    {"name": "account_code", "type": "regex", "pattern": "[A-Z]{2}-\\d{4}"},
+    {"name": "description", "type": "string"},
+    {"name": "amount", "type": "decimal"},
+    {"name": "booked_on", "type": "date"}
+  ]
+}

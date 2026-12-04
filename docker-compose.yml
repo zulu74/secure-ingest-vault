@@ -1,0 +1,87 @@
+# Three isolated roles. Run on demand, for example:
+#   docker compose run --rm ingest ingest /inbox/payroll.csv --policy hr_payroll --submitter alice
+#
+# Validate locally with:  docker compose config -q && docker compose build
+# docs/ARCHITECTURE.md explains what each hardening line is for.
+# Note: Compose substitutes variables for ALL services even when you run just one, so every
+# variable here must have a default (a ":?required" one would break the other services).
+
+x-hardening: &hardening
+  read_only: true                      # the container's filesystem is immutable
+  cap_drop: [ALL]                      # no Linux capabilities
+  security_opt: ["no-new-privileges:true"]
+  user: "10001:10001"                  # non-root
+  pids_limit: 128
+  mem_limit: 512m
+  restart: "no"
+
+services:
+  # The ingest worker: quarantine, inspect, back up, promote.
+  # It holds PUBLIC keys only, so even if it is fully compromised it cannot decrypt anything.
+  ingest:
+    <<: *hardening
+    build: .
+    networks: [scan]                   # internal network: no route to the internet
+    environment:
+      VAULT_CLAMD_HOST: "${VAULT_CLAMD_HOST:-}"   # set to "clamav" to enable antivirus
+    volumes:
+      - vault-data:/data
+      - vault-audit:/audit
+      - ./keys/pub:/keys/pub:ro
+      - ./keys/audit.key:/keys/audit.key:ro
+      - ./inbox:/inbox:ro
+    tmpfs:
+      # Plaintext only ever exists here, in memory. Nothing is written to disk.
+      - /data/quarantine:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
+      - /tmp:size=16m,noexec,nosuid,nodev
+
+  # The decrypt gate: the only place with private keys, and it cannot write to the data.
+  gate:
+    <<: *hardening
+    build: .
+    network_mode: none                 # no network at all
+    environment:
+      VAULT_PASSPHRASE: "${VAULT_PASSPHRASE:-}"   # only the gate needs it; the CLI refuses a weak one
+      VAULT_GRANTS: /keys/grants.json
+    volumes:
+      - vault-data:/data:ro            # read-only: the gate cannot alter stored records
+      - vault-audit:/audit
+      - ./keys:/keys:ro
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+
+  # Break-glass admin: planting decoys, destroying keys. Not started by default, no network,
+  # and the only service that can write the key folder. Use sparingly and audit its use.
+  #   docker compose --profile admin run --rm admin plant-canary --policy hr_payroll
+  admin:
+    <<: *hardening
+    build: .
+    profiles: ["admin"]
+    network_mode: none
+    environment:
+      VAULT_PASSPHRASE: "${VAULT_PASSPHRASE:-}"
+    volumes:
+      - vault-data:/data
+      - vault-audit:/audit
+      - ./keys:/keys
+    tmpfs:
+      - /data/quarantine:size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
+      - /tmp:size=16m,noexec,nosuid,nodev
+
+  # Optional antivirus. It may reach the internet to update signatures, but it sits on the
+  # scan network too, so the ingest worker can talk to it while staying cut off itself.
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: ["av"]
+    networks: [scan, updates]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  scan:
+    internal: true                     # Docker adds no route out of this network
+  updates: {}
+
+volumes:
+  vault-data:
+  vault-audit:

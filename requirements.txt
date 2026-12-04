@@ -1,0 +1,4 @@
+cffi==2.1.1
+cryptography==51.0.1
+kyber-py==1.2.0
+pycparser==3.12

@@ -1,0 +1,16 @@
+{
+  "name": "hr_payroll",
+  "classification": "hr",
+  "key_id": "hr-v1",
+  "allowed_extensions": [".csv"],
+  "max_bytes": 5000000,
+  "max_rows": 100000,
+  "allow_sa_id_columns": ["sa_id"],
+  "columns": [
+    {"name": "employee_id", "type": "int"},
+    {"name": "full_name", "type": "string"},
+    {"name": "sa_id", "type": "sa_id"},
+    {"name": "gross_pay", "type": "decimal"},
+    {"name": "pay_date", "type": "date"}
+  ]
+}

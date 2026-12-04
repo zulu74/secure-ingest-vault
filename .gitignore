@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Runtime data and secrets must never be committed
+data/
+keys/
+inbox/
+grants.json
+.env
+*.key
+*.key.json
+audit.log

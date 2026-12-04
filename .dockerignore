@@ -1,0 +1,12 @@
+.git
+.venv
+data
+keys
+inbox
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+tests
+docs
