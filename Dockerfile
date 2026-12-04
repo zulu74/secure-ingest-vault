@@ -8,6 +8,10 @@ RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt .
 
 # Stage 2: minimal runtime. No compiler, no pip cache, no shell tricks, non-root user.
 FROM python:3.12-slim
+# Pick up OS security fixes published after the base image was built.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     VAULT_DATA_DIR=/data \
