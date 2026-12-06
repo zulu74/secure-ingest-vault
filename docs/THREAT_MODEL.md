@@ -30,18 +30,20 @@ a main application. Method: assets, attackers, then what each control stops and 
 | 6 | Insider approves their own risky file (D) | Held files need a different person to release; blocking checks re-run on release | Two colluding insiders |
 | 7 | Audit log is rewritten to hide activity | HMAC chain: edits, deletions and reordering are detected without the key being forgeable | Truncating the *end* of the log is only detected against an externally stored head; whoever holds the MAC key can rewrite history |
 | 8 | Ciphertext moved or replayed between records | Record id, key id and purpose are authenticated data in each envelope | None known |
-| 9 | Data harvested today, decrypted by a quantum computer (E) | Hybrid key wrap: X25519 **and** ML-KEM-768; both must be broken | Pure-Python ML-KEM is not constant-time and unaudited. Swap in a vetted library |
+| 9 | Data harvested today, decrypted by a quantum computer (E) | Hybrid key wrap: X25519 **and** ML-KEM (1024 by default, 768 for older keys); both must be broken | Pure-Python ML-KEM is not constant-time and unaudited. Swap in a vetted library |
 | 10 | Ransomware destroys data and backups | Backups are create-only (mode 0400), encrypted under a separate key | A root-level attacker can still delete files. Use object-lock storage in production |
 | 11 | Deleted employee data lingers in backups | Crypto-shredding: destroy the class key and its backup key and every copy is unreadable | Needs the keys to be the only route to the data; copies of plaintext elsewhere are out of scope |
 | 12 | Personal data leaks into logs | Findings and audit entries hold codes, counts and hashes only; tests assert this | A future change could break it, which is why a test guards it |
+| 13 | Stolen credentials or an unlocked, unattended screen used to read data (C) | Sessions end after 2 min idle; reads need a verification under 60 s old; lockout with backoff; roles; audited | **Only the policy layer exists.** No biometric or passkey verifier is implemented, so today nothing proves who is present. Malware on an active, verified session is still in |
 
 ## Not covered (stated plainly)
 * Compromise of the host OS or container runtime (a kernel exploit defeats container isolation).
 * Python cannot reliably wipe secrets from memory, and file overwriting is best effort on SSDs.
 * Side-channel attacks on the pure-Python ML-KEM code.
 * Denial of service by flooding the ingest queue.
-* Authentication of people. The vault records who the caller *says* they are; wire it to your
-  identity provider before relying on `submitter`, `reviewer` and `principal` names.
+* Verifying people. The session and step-up rules are implemented, but there is no fingerprint,
+  face or passkey check yet, and the command line still trusts the names it is given.
+  Biometric data (POPIA special personal information) would need its own handling.
 * Legal compliance (POPIA, PCI DSS). The design supports those goals; it is not a certification.
 
 ## Assumptions

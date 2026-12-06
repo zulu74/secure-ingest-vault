@@ -1,6 +1,6 @@
 # ADR 0003: Hybrid X25519 + ML-KEM-768 key wrap
 
-**Status:** accepted
+**Status:** accepted (extended by [ADR 0005](0005-cnsa2-crypto-profile.md), which adds a stronger profile)
 
 **Context.** Encrypted data stolen today can be stored and decrypted later if elliptic-curve
 cryptography is broken by a future quantum computer.

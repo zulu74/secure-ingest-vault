@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from vault.crypto import (
+    DEFAULT_PROFILE,
     DecryptionError,
     PrivateBundle,
     PublicBundle,
@@ -61,6 +62,7 @@ class PrivateKeyStore:
         passphrase: str,
         *,
         scrypt_n: int = SCRYPT_N,
+        profile: str = DEFAULT_PROFILE,
     ) -> None:
         if not passphrase:
             raise ValueError("a passphrase is required")
@@ -69,6 +71,7 @@ class PrivateKeyStore:
         self.public_directory.mkdir(parents=True, exist_ok=True)
         self._passphrase = passphrase.encode("utf-8")
         self._n = scrypt_n
+        self.profile = profile
 
     def _path(self, key_id: str) -> Path:
         return self.directory / f"{validate_key_id(key_id)}.key.json"
@@ -81,7 +84,7 @@ class PrivateKeyStore:
         path = self._path(key_id)
         if path.exists():
             raise FileExistsError(f"key {key_id!r} already exists")
-        bundle = generate_keypair(key_id)
+        bundle = generate_keypair(key_id, self.profile)
         salt = os.urandom(16)
         nonce = os.urandom(12)
         wrapping = self._derive(salt, self._n, SCRYPT_R, SCRYPT_P)

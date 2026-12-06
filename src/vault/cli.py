@@ -8,6 +8,7 @@ Configuration comes from environment variables so secrets never appear in shell 
     VAULT_AUDIT_DIR    optional separate folder for audit.log                 (default: data dir)
     VAULT_GRANTS       JSON file mapping person -> classifications           (default ./grants.json)
     VAULT_PASSPHRASE   unlocks private keys (only for init, release, read, shred)
+    VAULT_CRYPTO_PROFILE  cnsa2 (default) or standard, for NEW keys only
     VAULT_CLAMD_HOST   optional ClamAV daemon host (port 3310) for antivirus scanning
 """
 
@@ -29,6 +30,7 @@ from vault.bootstrap import (
     required_key_ids,
 )
 from vault.canary import plant
+from vault.crypto import DEFAULT_PROFILE, PROFILE_ALIASES, resolve_profile
 from vault.gate import AccessDenied, RateLimited
 from vault.inspection import ClamdScanner
 from vault.keys import PrivateKeyStore
@@ -55,13 +57,19 @@ def _scanner():
     return ClamdScanner(host).scan if host else None
 
 
-def _cmd_init(_: argparse.Namespace) -> int:
+def _cmd_init(args: argparse.Namespace) -> int:
     layout = _layout()
-    store = PrivateKeyStore(layout.priv, layout.pub, _passphrase())
+    profile = args.profile or os.environ.get("VAULT_CRYPTO_PROFILE") or DEFAULT_PROFILE
+    try:
+        resolve_profile(profile)
+    except ValueError as exc:
+        sys.exit(f"error: {exc}")
+    store = PrivateKeyStore(layout.priv, layout.pub, _passphrase(), profile=profile)
     created = init_keys(store, required_key_ids(layout.policy_dir))
     ensure_secret(layout.key_dir / "audit.key")
     ensure_secret(layout.key_dir / "canary.key")
     print(f"keys created: {', '.join(created) or 'none (already present)'}")
+    print(f"crypto profile for new keys: {profile}")
     print("Back up the key directory and remember the passphrase: without both, data is lost.")
     return 0
 
@@ -153,7 +161,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vault", description=__doc__.split("\n")[0])
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("init", help="create keys and secrets").set_defaults(fn=_cmd_init)
+    p = sub.add_parser("init", help="create keys and secrets")
+    p.add_argument("--profile", choices=sorted(PROFILE_ALIASES), help="crypto profile for new keys")
+    p.set_defaults(fn=_cmd_init)
     p = sub.add_parser("ingest", help="quarantine, inspect and (if clean) promote a file")
     p.add_argument("file")
     p.add_argument("--policy", required=True)

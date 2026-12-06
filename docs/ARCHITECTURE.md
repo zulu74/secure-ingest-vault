@@ -62,7 +62,7 @@ separate privilege, and shredding a classification's keys also shreds its backup
 * **Never log content.** Findings and audit entries carry codes, counts and hashes only.
 * **Everything is bound to context.** The record id, key id and purpose are authenticated data
   in every envelope, so ciphertext cannot be moved between records or reused for another purpose.
-* **Boring, standard cryptography.** AES-256-GCM, X25519, ML-KEM-768 (FIPS 203), HKDF-SHA-256,
+* **Boring, standard cryptography.** AES-256-GCM, X25519, ML-KEM-768 or 1024 (FIPS 203), HKDF-SHA-256 or 384,
   scrypt, HMAC-SHA-256. No home-made primitives.
 
 ## Container hardening (docker-compose.yml)
@@ -81,6 +81,18 @@ separate privilege, and shredding a classification's keys also shreds its backup
 Compose substitutes variables for every service even when you run only one, so each variable has a
 default. A required one would break the other services (the same trap as a missing
 `NEXUS_JWT_SECRET` in a CI teardown step).
+
+## Identity and sessions
+
+```
+person --(verifier: planned WebAuthn)--> AuthResult --> SessionManager --> SecureOps --> gate / pipeline / keys
+                                                         idle + absolute      role check
+                                                         step-up, lockout
+```
+
+`SecureOps` is the one door for `read`, `release` and `shred`. It checks the session, a recent
+verification and the role, then hands over to the existing components with the identity the
+session proves. See [ADR 0006](adr/0006-sessions-and-step-up.md). No verifier is implemented yet.
 
 ## Honest scope
 
