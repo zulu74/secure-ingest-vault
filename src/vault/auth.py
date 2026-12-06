@@ -202,6 +202,25 @@ class SessionManager:
         session.last_seen = now
         self.audit.append(session.user_id, "step_up", session.sid, {})
 
+    def peek(self, token: str) -> dict[str, float | str] | None:
+        """Read-only status for a screen to show a countdown. Does NOT count as activity."""
+        session = self._sessions.get(self._digest(token))
+        if session is None:
+            return None
+        now = self.clock()
+        idle_left = self.policy.idle_timeout - (now - session.last_seen)
+        total_left = self.policy.absolute_timeout - (now - session.created)
+        if min(idle_left, total_left) <= 0:
+            return None
+        return {
+            "user": session.user_id,
+            "idle_left": round(idle_left, 1),
+            "total_left": round(total_left, 1),
+            "fresh_for": round(
+                max(0.0, self.policy.step_up_window - (now - session.verified_at)), 1
+            ),
+        }
+
     def logout(self, token: str) -> None:
         key = self._digest(token)
         if key in self._sessions:

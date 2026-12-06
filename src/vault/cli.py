@@ -15,6 +15,7 @@ Configuration comes from environment variables so secrets never appear in shell 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import sys
 from pathlib import Path
@@ -151,6 +152,46 @@ def _cmd_canary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_web(args: argparse.Namespace) -> int:
+    import json as _json
+
+    from vault.auth import AuthPolicy, Directory, SessionManager
+    from vault.passkeys import CredentialStore, PasskeyVerifier
+    from vault.secure_ops import SecureOps
+    from vault.web import WebApp, make_server
+
+    layout = _layout()
+    passphrase = _passphrase()
+    path = Path(os.environ.get("VAULT_DIRECTORY", "directory.json"))
+    if not path.exists():
+        sys.exit(f"error: directory file {path} not found (see docs/ADR 0006 for the format)")
+    directory = Directory.from_dict(_json.loads(path.read_text(encoding="utf-8")))
+    pipeline = build_pipeline(layout, passphrase=passphrase, scanner=_scanner())
+    gate = build_gate(layout, passphrase, {}, alert=lambda m: print(f"ALERT: {m}", file=sys.stderr))
+    sessions = SessionManager(AuthPolicy(), pipeline.audit)
+    origin = f"http://localhost:{args.port}"
+    verifier = PasskeyVerifier(
+        rp_id="localhost",
+        rp_name="Secure Ingest Vault",
+        origin=origin,
+        store=CredentialStore(layout.key_dir / "passkeys" / "credentials.json"),
+        sessions=sessions,
+        directory=directory,
+        audit=pipeline.audit,
+    )
+    ops = SecureOps(sessions, directory, gate, pipeline, gate.store, pipeline.audit)
+    for user in args.enrol or []:
+        print(
+            f"one-time enrolment code for {user} (10 minutes): "
+            f"{verifier.issue_enrolment_code(user, 'admin-console')}"
+        )
+    server = make_server(WebApp(verifier, ops, origin), "127.0.0.1", args.port)
+    print(f"open {origin} in Chrome or Edge on this computer. Ctrl+C to stop.")
+    with contextlib.suppress(KeyboardInterrupt):
+        server.serve_forever()
+    return 0
+
+
 def _cmd_demo(_: argparse.Namespace) -> int:
     from vault.demo import main as demo_main
 
@@ -190,6 +231,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--policy", required=True)
     p.add_argument("--name", default="payroll_archive_2025.csv")
     p.set_defaults(fn=_cmd_canary)
+    p = sub.add_parser("web", help="local passkey sign-in page (needs the passkeys extra)")
+    p.add_argument("--port", type=int, default=8443)
+    p.add_argument("--enrol", action="append", metavar="USER", help="print an enrolment code")
+    p.set_defaults(fn=_cmd_web)
     sub.add_parser("demo", help="run the breach demonstration in a temp folder").set_defaults(
         fn=_cmd_demo
     )

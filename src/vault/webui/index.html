@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Ingest Vault</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <h1>Secure Ingest Vault</h1>
+  <p class="sub">Sign in with your fingerprint or face. Walk away and it locks.</p>
+  <p id="msg" role="status"></p>
+
+  <section>
+    <label>Username <input id="user" autocomplete="username" maxlength="64"></label>
+    <button id="btn-login">Sign in with fingerprint</button>
+  </section>
+
+  <section>
+    <h2>First time on this device</h2>
+    <label>One-time code from your administrator <input id="code" autocomplete="off" maxlength="40"></label>
+    <button id="btn-enrol">Register this device</button>
+  </section>
+
+  <section id="signed" hidden>
+    <h2>Signed in</h2>
+    <p id="idle"></p>
+    <label>Record id <input id="item" maxlength="64"></label>
+    <label>Purpose <input id="purpose" maxlength="200"></label>
+    <button id="btn-read">Read record</button>
+    <button id="btn-logout" class="plain">Sign out</button>
+    <pre id="out"></pre>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
