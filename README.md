@@ -30,8 +30,11 @@ file --> QUARANTINE --> INSPECT --+--> rejected  (sealed sample, plaintext wiped
 * **Encrypt so a break-in finds nothing.** Every record has its own key; the keys live apart from
   the data; the ingest worker holds public keys only, so even a fully compromised worker cannot
   decrypt anything.
-* **Post-quantum ready.** Key wrapping combines X25519 with ML-KEM-768 (NIST FIPS 203), so data
-  stolen today stays safe against "harvest now, decrypt later".
+* **Post-quantum ready.** Key wrapping combines X25519 with ML-KEM (NIST FIPS 203), so data
+  stolen today stays safe against "harvest now, decrypt later". New keys use the CNSA 2.0
+  parameters (ML-KEM-1024, SHA-384); older ML-KEM-768 keys and data still work.
+* **Sessions that lock themselves (core only).** Idle timeout, absolute limit, step-up before
+  sensitive actions, lockout with backoff and role checks, all audited. See the status note.
 * **Lock the door behind the intruder.** Containers have no route out. The one door to
   plaintext reads one record per call, needs a grant and a purpose, is rate-limited, and sounds an
   alarm when anyone touches a decoy record.
@@ -44,7 +47,7 @@ file --> QUARANTINE --> INSPECT --+--> rejected  (sealed sample, plaintext wiped
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 vault demo        # runs a full attack scenario and checks its own claims
-pytest            # 125 tests, about 97% coverage
+pytest            # 162 tests, about 98% coverage
 ```
 
 The demo ingests good and bad files, then simulates a breach in stages. A short extract of its output:
@@ -92,7 +95,7 @@ container user before use: `sudo chown -R 10001:10001 keys`.
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | diagram, who holds which key, lifecycle, container hardening |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | attackers, threats, controls, residual risk, what is **not** covered |
-| [`docs/adr/`](docs/adr) | the four key design decisions and their trade-offs |
+| [`docs/adr/`](docs/adr) | the key design decisions and their trade-offs |
 
 ## Honest status and limits
 
@@ -100,9 +103,12 @@ container user before use: `sudo chown -R 10001:10001 keys`.
   the pure-Python ML-KEM (correct, but not constant-time) with a vetted library, and the
   passphrase-protected key files with a KMS or HSM.
 * **Antivirus is signature-based.** New malware needs a detonation sandbox on top.
-* **People are not authenticated.** Names such as `submitter` and `reviewer` are taken as given;
-  connect them to your identity provider.
-* **What was exercised during development:** the Python code, all 125 tests and the breach demo
+* **People are still not authenticated on the command line.** The sessions and step-up core
+  (`auth.py`, `secure_ops.py`) is built and tested, but nothing yet verifies a fingerprint,
+  face or passkey. Biometrics and WebAuthn are **not implemented**; they are the next step.
+  Until then, `submitter`, `reviewer` and `principal` names in the CLI are taken as given.
+* **CNSA 2.0 parameters are not CNSA 2.0 compliance.** The code is unaudited pure Python.
+* **What was exercised during development:** the Python code, all 162 tests and the breach demo
   (Python 3.13). The container image build and the compose run are validated by CI (build, scan,
   `docker compose config`) but were not run end to end during development. Treat the compose file as a
   reviewed reference configuration until you have run it.
@@ -117,7 +123,7 @@ I would use a fast junior engineer who can be confidently wrong: it drafts, and 
   where staff data is checked and backed up first, data that is unreadable even after a break-in,
   and a post-quantum angle. The assistant proposed the concrete design, and the commits it wrote
   carry a `Co-Authored-By` trailer.
-* **Verification is automatic:** the demo checks its own claims, 125 tests cover the security
+* **Verification is automatic:** the demo checks its own claims, 162 tests cover the security
   behaviour (including attacks such as swapped ciphertext, tampered logs and zip bombs), and CI
   runs lint, tests with a coverage gate, bandit, pip-audit, gitleaks and a Trivy image scan on
   every change, with all GitHub Actions pinned to commit SHAs.
@@ -128,7 +134,8 @@ I would use a fast junior engineer who can be confidently wrong: it drafts, and 
 
 ## Roadmap
 
-Per-record key rotation and re-wrapping; S3 Object Lock and KMS backends behind the same
+WebAuthn passkey verifier (fingerprint or face on the device); keys unlocked by a hardware
+authenticator; per-record key rotation and re-wrapping to the newest profile; S3 Object Lock and KMS backends behind the same
 interfaces; a detonation sandbox; identity-provider integration; external anchoring of the audit
 log head.
 

@@ -4,13 +4,18 @@ Every record is encrypted with its own random 256-bit data key (AES-256-GCM). Th
 wrapped for the recipient with a KEK derived from TWO key agreements run side by side:
 
 * X25519 (classical elliptic curve), and
-* ML-KEM-768 (NIST FIPS 203, post-quantum).
+* ML-KEM (NIST FIPS 203, post-quantum), at one of two strengths (see PROFILES).
 
 Both shared secrets go through HKDF together with the ciphertexts and the recipient's public
 keys. An attacker has to break BOTH algorithms to recover the data key. This protects against
 "harvest now, decrypt later": data stolen today stays unreadable even if elliptic curves fall
 to a future quantum computer, and the scheme is still safe if a flaw is found in the newer
 ML-KEM code.
+
+Two profiles exist. "standard" is X25519 + ML-KEM-768 with HKDF-SHA-256. "cnsa2" is X25519 +
+ML-KEM-1024 with HKDF-SHA-384, the parameter sets the NSA's CNSA 2.0 suite requires. New keys
+default to cnsa2; keys and data made under standard stay readable. The profile is named in every
+key and every envelope, and decryption refuses a mismatch.
 
 The record id, the key id and the purpose are bound into the AEAD associated data, so a valid
 envelope cannot be moved to another record or reused for another purpose.
@@ -28,6 +33,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -43,13 +49,40 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
     PublicFormat,
 )
-from kyber_py.ml_kem import ML_KEM_768
+from kyber_py.ml_kem import ML_KEM_768, ML_KEM_1024
 
 ENVELOPE_VERSION = 1
-KEM_NAME = "X25519+ML-KEM-768"
+KEM_NAME = "X25519+ML-KEM-768"  # the "standard" profile; kept for compatibility
+KEM_NAME_CNSA2 = "X25519+ML-KEM-1024"
 AEAD_NAME = "AES-256-GCM"
 _KDF_SALT = b"secure-ingest-vault/v1/hybrid-kem"
 _KEY_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+@dataclass(frozen=True)
+class Profile:
+    """One set of algorithm parameters."""
+
+    name: str
+    mlkem: Any
+    hash_cls: type
+
+
+PROFILES: dict[str, Profile] = {
+    KEM_NAME: Profile(KEM_NAME, ML_KEM_768, hashes.SHA256),
+    KEM_NAME_CNSA2: Profile(KEM_NAME_CNSA2, ML_KEM_1024, hashes.SHA384),
+}
+PROFILE_ALIASES = {"standard": KEM_NAME, "cnsa2": KEM_NAME_CNSA2}
+DEFAULT_PROFILE = "cnsa2"
+
+
+def resolve_profile(name: str) -> Profile:
+    """Accept an alias ("cnsa2") or a full name ("X25519+ML-KEM-1024")."""
+    full = PROFILE_ALIASES.get(name, name)
+    try:
+        return PROFILES[full]
+    except KeyError:
+        raise ValueError(f"unknown crypto profile {name!r} (use standard or cnsa2)") from None
 
 
 class DecryptionError(Exception):
@@ -78,12 +111,13 @@ class PublicBundle:
     key_id: str
     x25519: bytes
     mlkem_ek: bytes
+    kem: str = KEM_NAME
 
     def to_json(self) -> str:
         return json.dumps(
             {
                 "key_id": self.key_id,
-                "kem": KEM_NAME,
+                "kem": self.kem,
                 "x25519": _b64e(self.x25519),
                 "mlkem_ek": _b64e(self.mlkem_ek),
             },
@@ -93,9 +127,14 @@ class PublicBundle:
     @classmethod
     def from_json(cls, text: str) -> PublicBundle:
         raw = json.loads(text)
-        if raw.get("kem") != KEM_NAME:
+        if raw.get("kem") not in PROFILES:
             raise ValueError("unsupported key type")
-        return cls(validate_key_id(raw["key_id"]), _b64d(raw["x25519"]), _b64d(raw["mlkem_ek"]))
+        return cls(
+            validate_key_id(raw["key_id"]),
+            _b64d(raw["x25519"]),
+            _b64d(raw["mlkem_ek"]),
+            raw["kem"],
+        )
 
 
 @dataclass(frozen=True)
@@ -129,14 +168,15 @@ class PrivateBundle:
         )
 
 
-def generate_keypair(key_id: str) -> PrivateBundle:
-    """Create a fresh hybrid keypair."""
+def generate_keypair(key_id: str, profile: str = DEFAULT_PROFILE) -> PrivateBundle:
+    """Create a fresh hybrid keypair under the chosen profile."""
     validate_key_id(key_id)
+    prof = resolve_profile(profile)
     x_priv = X25519PrivateKey.generate()
     x_pub = x_priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     x_priv_raw = x_priv.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    ek, dk = ML_KEM_768.keygen()
-    return PrivateBundle(PublicBundle(key_id, x_pub, ek), x_priv_raw, dk)
+    ek, dk = prof.mlkem.keygen()
+    return PrivateBundle(PublicBundle(key_id, x_pub, ek, prof.name), x_priv_raw, dk)
 
 
 def _aad(record_id: str, key_id: str, purpose: str) -> bytes:
@@ -153,15 +193,22 @@ def _derive_kek(
     """Combine both shared secrets. Binding the ciphertexts and public keys into the KDF input
     follows standard hybrid-KEM practice and stops mix-and-match attacks."""
     info = b"|".join(
-        [b"hybrid-kem", pub.key_id.encode(), eph_pub, kem_ct, pub.x25519, _sha(pub.mlkem_ek)]
+        [
+            b"hybrid-kem",
+            pub.key_id.encode(),
+            eph_pub,
+            kem_ct,
+            pub.x25519,
+            _sha(pub.mlkem_ek, PROFILES[pub.kem].hash_cls),
+        ]
     )
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=_KDF_SALT, info=info).derive(
-        ss_classical + ss_pq
-    )
+    return HKDF(
+        algorithm=PROFILES[pub.kem].hash_cls(), length=32, salt=_KDF_SALT, info=info
+    ).derive(ss_classical + ss_pq)
 
 
-def _sha(data: bytes) -> bytes:
-    digest = hashes.Hash(hashes.SHA256())
+def _sha(data: bytes, hash_cls: type = hashes.SHA256) -> bytes:
+    digest = hashes.Hash(hash_cls())
     digest.update(data)
     return digest.finalize()
 
@@ -176,7 +223,7 @@ def encrypt(plaintext: bytes, pub: PublicBundle, *, record_id: str, purpose: str
     eph = X25519PrivateKey.generate()
     eph_pub = eph.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     ss_classical = eph.exchange(X25519PublicKey.from_public_bytes(pub.x25519))
-    ss_pq, kem_ct = ML_KEM_768.encaps(pub.mlkem_ek)
+    ss_pq, kem_ct = PROFILES[pub.kem].mlkem.encaps(pub.mlkem_ek)
     kek = _derive_kek(ss_classical, ss_pq, eph_pub, kem_ct, pub)
 
     wrap_nonce = os.urandom(12)
@@ -184,7 +231,7 @@ def encrypt(plaintext: bytes, pub: PublicBundle, *, record_id: str, purpose: str
 
     header = {
         "v": ENVELOPE_VERSION,
-        "kem": KEM_NAME,
+        "kem": pub.kem,
         "aead": AEAD_NAME,
         "key_id": pub.key_id,
         "record_id": record_id,
@@ -213,7 +260,7 @@ def decrypt(blob: bytes, priv: PrivateBundle, *, record_id: str, purpose: str) -
         env = json.loads(blob)
         if (
             env["v"] != ENVELOPE_VERSION
-            or env["kem"] != KEM_NAME
+            or env["kem"] != priv.public.kem
             or env["aead"] != AEAD_NAME
             or env["key_id"] != priv.key_id
             or env["record_id"] != record_id
@@ -226,7 +273,7 @@ def decrypt(blob: bytes, priv: PrivateBundle, *, record_id: str, purpose: str) -
         ss_classical = X25519PrivateKey.from_private_bytes(priv.x25519_private).exchange(
             X25519PublicKey.from_public_bytes(eph_pub)
         )
-        ss_pq = ML_KEM_768.decaps(priv.mlkem_dk, kem_ct)
+        ss_pq = PROFILES[priv.public.kem].mlkem.decaps(priv.mlkem_dk, kem_ct)
         kek = _derive_kek(ss_classical, ss_pq, eph_pub, kem_ct, priv.public)
         dek = AESGCM(kek).decrypt(_b64d(env["wrap_nonce"]), _b64d(env["wrapped_dek"]), aad)
         return AESGCM(dek).decrypt(_b64d(env["nonce"]), _b64d(env["ciphertext"]), aad)
