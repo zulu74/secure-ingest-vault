@@ -16,7 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+passkeys = ["webauthn>=2.5"]
 dev = [
+    "webauthn>=2.5",
+    "cbor2>=5.6",
     "pytest>=8",
     "pytest-cov>=5",
     "ruff>=0.6",
@@ -29,6 +32,9 @@ vault = "vault.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"vault.webui" = ["*.html", "*.js", "*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

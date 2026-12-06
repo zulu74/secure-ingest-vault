@@ -34,16 +34,16 @@ a main application. Method: assets, attackers, then what each control stops and 
 | 10 | Ransomware destroys data and backups | Backups are create-only (mode 0400), encrypted under a separate key | A root-level attacker can still delete files. Use object-lock storage in production |
 | 11 | Deleted employee data lingers in backups | Crypto-shredding: destroy the class key and its backup key and every copy is unreadable | Needs the keys to be the only route to the data; copies of plaintext elsewhere are out of scope |
 | 12 | Personal data leaks into logs | Findings and audit entries hold codes, counts and hashes only; tests assert this | A future change could break it, which is why a test guards it |
-| 13 | Stolen credentials or an unlocked, unattended screen used to read data (C) | Sessions end after 2 min idle; reads need a verification under 60 s old; lockout with backoff; roles; audited | **Only the policy layer exists.** No biometric or passkey verifier is implemented, so today nothing proves who is present. Malware on an active, verified session is still in |
+| 13 | Stolen credentials or an unlocked, unattended screen used to read data (C) | Sessions end after 2 min idle; reads need a verification under 60 s old; lockout with backoff; roles; audited | Passkey sign-in (fingerprint or face on the device) is built for the web page only; the CLI still trusts names. Malware on an active, verified session is still in. Synced passkeys depend on the user's cloud account |
 
 ## Not covered (stated plainly)
 * Compromise of the host OS or container runtime (a kernel exploit defeats container isolation).
 * Python cannot reliably wipe secrets from memory, and file overwriting is best effort on SSDs.
 * Side-channel attacks on the pure-Python ML-KEM code.
 * Denial of service by flooding the ingest queue.
-* Verifying people. The session and step-up rules are implemented, but there is no fingerprint,
-  face or passkey check yet, and the command line still trusts the names it is given.
-  Biometric data (POPIA special personal information) would need its own handling.
+* Verifying people on the command line. The web page uses passkeys; the CLI still trusts the
+  names it is given. No biometric data is ever collected or stored by the vault: the device does
+  the check and returns a signed proof.
 * Legal compliance (POPIA, PCI DSS). The design supports those goals; it is not a certification.
 
 ## Assumptions

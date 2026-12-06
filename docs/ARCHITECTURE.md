@@ -85,14 +85,14 @@ default. A required one would break the other services (the same trap as a missi
 ## Identity and sessions
 
 ```
-person --(verifier: planned WebAuthn)--> AuthResult --> SessionManager --> SecureOps --> gate / pipeline / keys
+person --(passkey: fingerprint/face on device)--> AuthResult --> SessionManager --> SecureOps --> gate / pipeline / keys
                                                          idle + absolute      role check
                                                          step-up, lockout
 ```
 
 `SecureOps` is the one door for `read`, `release` and `shred`. It checks the session, a recent
 verification and the role, then hands over to the existing components with the identity the
-session proves. See [ADR 0006](adr/0006-sessions-and-step-up.md). No verifier is implemented yet.
+session proves. See [ADR 0006](adr/0006-sessions-and-step-up.md) and [ADR 0007](adr/0007-passkeys-webauthn.md). `vault web` serves the sign-in page; the command-line tools do not use it yet.
 
 ## Honest scope
 
