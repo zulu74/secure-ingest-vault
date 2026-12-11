@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 # Stage 1: build a wheel with pinned dependencies. Nothing from this stage ships except the wheels.
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 WORKDIR /src
 COPY requirements.txt pyproject.toml README.md ./
 COPY src ./src
 RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt . 
 
 # Stage 2: minimal runtime. No compiler, no pip cache, no shell tricks, non-root user.
-FROM python:3.12-slim
+FROM python:3.13-slim
 # Pick up OS security fixes published after the base image was built.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
